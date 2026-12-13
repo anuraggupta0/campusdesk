@@ -1,11 +1,9 @@
 services:
   - type: web
-    name: student-management-system
+    name: campusdesk-sms
     runtime: python
-    rootDir: sms
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app
-    plan: free
     healthCheckPath: /health
     envVars:
       - key: SECRET_KEY
@@ -16,3 +14,5 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: ADMIN_NAME
+        value: Administrator
