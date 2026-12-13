@@ -97,10 +97,17 @@ def health():
 @app.route("/")
 @login_required
 def dashboard():
-    total_students = Student.query.count()
-    today_present = Attendance.query.filter_by(attendance_date=date.today(), status="Present").count()
-    today_marked = Attendance.query.filter_by(attendance_date=date.today()).count()
-    recent_students = Student.query.order_by(Student.created_at.desc()).limit(5).all()
+    student_query = Student.query
+    if current_user.role == "demo":
+        student_query = student_query.filter(Student.roll_number.like("DEMO-CD-%"))
+    demo_student_ids = [student.id for student in student_query.all()] if current_user.role == "demo" else None
+    total_students = student_query.count()
+    attendance_query = Attendance.query.filter_by(attendance_date=date.today())
+    if current_user.role == "demo":
+        attendance_query = attendance_query.filter(Attendance.student_id.in_(demo_student_ids or [-1]))
+    today_present = attendance_query.filter_by(status="Present").count()
+    today_marked = attendance_query.count()
+    recent_students = student_query.order_by(Student.created_at.desc()).limit(5).all()
     return render_template("dashboard.html", total_students=total_students,
                            today_present=today_present, today_marked=today_marked,
                            recent_students=recent_students)
@@ -117,11 +124,11 @@ def ensure_demo_account():
         db.session.flush()
 
     sample_students = [
-        ("CD-1001", "Aarav Sharma", "aarav.sharma@example.edu", "BCA", "Semester 3", "9876501001"),
-        ("CD-1002", "Diya Verma", "diya.verma@example.edu", "BBA", "Semester 2", "9876501002"),
-        ("CD-1003", "Kabir Singh", "kabir.singh@example.edu", "BCA", "Semester 1", "9876501003"),
-        ("CD-1004", "Meera Khan", "meera.khan@example.edu", "B.Com", "Semester 4", "9876501004"),
-        ("CD-1005", "Ishaan Gupta", "ishaan.gupta@example.edu", "BCA", "Semester 5", "9876501005"),
+        ("DEMO-CD-1001", "Aarav Sharma", "aarav.sharma@example.edu", "BCA", "Semester 3", "9876501001"),
+        ("DEMO-CD-1002", "Diya Verma", "diya.verma@example.edu", "BBA", "Semester 2", "9876501002"),
+        ("DEMO-CD-1003", "Kabir Singh", "kabir.singh@example.edu", "BCA", "Semester 1", "9876501003"),
+        ("DEMO-CD-1004", "Meera Khan", "meera.khan@example.edu", "B.Com", "Semester 4", "9876501004"),
+        ("DEMO-CD-1005", "Ishaan Gupta", "ishaan.gupta@example.edu", "BCA", "Semester 5", "9876501005"),
     ]
     for roll, name, email, course, semester, phone in sample_students:
         student = Student.query.filter_by(roll_number=roll).first()
@@ -177,6 +184,8 @@ def logout():
 def students():
     q = request.args.get("q", "").strip()
     query = Student.query
+    if current_user.role == "demo":
+        query = query.filter(Student.roll_number.like("DEMO-CD-%"))
     if q:
         pattern = f"%{q}%"
         query = query.filter(db.or_(Student.name.ilike(pattern),
@@ -309,7 +318,10 @@ def attendance():
         day = date.fromisoformat(selected_date)
     except ValueError:
         day = date.today()
-    records = Student.query.order_by(Student.name.asc()).all()
+    student_query = Student.query
+    if current_user.role == "demo":
+        student_query = student_query.filter(Student.roll_number.like("DEMO-CD-%"))
+    records = student_query.order_by(Student.name.asc()).all()
     if request.method == "POST":
         if current_user.role == "demo":
             abort(403)
@@ -326,7 +338,10 @@ def attendance():
         db.session.commit()
         flash("Attendance saved.", "success")
         return redirect(url_for("attendance", date=day.isoformat()))
-    existing = {a.student_id: a.status for a in Attendance.query.filter_by(attendance_date=day).all()}
+    attendance_query = Attendance.query.filter_by(attendance_date=day)
+    if current_user.role == "demo":
+        attendance_query = attendance_query.filter(Attendance.student_id.in_([s.id for s in records] or [-1]))
+    existing = {a.student_id: a.status for a in attendance_query.all()}
     return render_template("attendance.html", students=records, selected_date=day, existing=existing)
 
 
