@@ -106,6 +106,49 @@ def dashboard():
                            recent_students=recent_students)
 
 
+def ensure_demo_account():
+    """Create a read-only demo account and sample records without touching real accounts."""
+    demo_email = "guest@campusdesk.demo"
+    demo_user = User.query.filter_by(email=demo_email).first()
+    if not demo_user:
+        demo_user = User(name="Guest Explorer", email=demo_email, role="demo")
+        demo_user.set_password("guest-demo-read-only")
+        db.session.add(demo_user)
+        db.session.flush()
+
+    sample_students = [
+        ("CD-1001", "Aarav Sharma", "aarav.sharma@example.edu", "BCA", "Semester 3", "9876501001"),
+        ("CD-1002", "Diya Verma", "diya.verma@example.edu", "BBA", "Semester 2", "9876501002"),
+        ("CD-1003", "Kabir Singh", "kabir.singh@example.edu", "BCA", "Semester 1", "9876501003"),
+        ("CD-1004", "Meera Khan", "meera.khan@example.edu", "B.Com", "Semester 4", "9876501004"),
+        ("CD-1005", "Ishaan Gupta", "ishaan.gupta@example.edu", "BCA", "Semester 5", "9876501005"),
+    ]
+    for roll, name, email, course, semester, phone in sample_students:
+        student = Student.query.filter_by(roll_number=roll).first()
+        if not student:
+            student = Student(roll_number=roll, name=name, email=email,
+                              course=course, semester=semester, phone=phone)
+            db.session.add(student)
+            db.session.flush()
+        for offset, status in enumerate(["Present", "Present", "Late", "Absent", "Present"]):
+            attendance_day = date.fromordinal(date.today().toordinal() - offset)
+            entry = Attendance.query.filter_by(student_id=student.id, attendance_date=attendance_day).first()
+            if not entry:
+                db.session.add(Attendance(student_id=student.id, attendance_date=attendance_day, status=status))
+    db.session.commit()
+    return demo_user
+
+
+@app.route("/demo-login", methods=["POST"])
+def demo_login():
+    if current_user.is_authenticated:
+        logout_user()
+    demo_user = ensure_demo_account()
+    login_user(demo_user)
+    flash("You are exploring CampusDesk in read-only demo mode. Changes are disabled.", "info")
+    return redirect(url_for("dashboard"))
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
@@ -130,7 +173,7 @@ def logout():
 
 
 @app.route("/students")
-@roles_required("admin", "teacher")
+@roles_required("admin", "teacher", "demo")
 def students():
     q = request.args.get("q", "").strip()
     query = Student.query
@@ -259,7 +302,7 @@ def users():
 
 
 @app.route("/attendance", methods=["GET", "POST"])
-@roles_required("admin", "teacher")
+@roles_required("admin", "teacher", "demo")
 def attendance():
     selected_date = request.args.get("date", date.today().isoformat())
     try:
@@ -268,6 +311,8 @@ def attendance():
         day = date.today()
     records = Student.query.order_by(Student.name.asc()).all()
     if request.method == "POST":
+        if current_user.role == "demo":
+            abort(403)
         day = date.fromisoformat(request.form.get("attendance_date", date.today().isoformat()))
         for student in records:
             status = request.form.get(f"status_{student.id}")
